@@ -1,0 +1,1507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scope - Live Python Variable Inspector</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0d0f12;
+      --bg-2: #11151a;
+      --panel: #121821;
+      --panel-soft: #0f141b;
+      --border: #222c38;
+      --accent: #00f5d4;
+      --accent-soft: rgba(0, 245, 212, 0.22);
+      --text: #e5eef7;
+      --muted: #8ca0b6;
+      --ok: #00d67d;
+      --warn: #f3b73f;
+      --err: #ff5d73;
+      --console: #05080b;
+      --console-text: #72f5a4;
+      --handle: #2c3a4b;
+      --handle-hover: #3a4e66;
+      --scanline: rgba(90, 255, 160, 0.045);
+      --shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+      --row-h: 34px;
+      --line-active-bg: rgba(0, 245, 212, 0.14);
+      --line-error-bg: rgba(255, 93, 115, 0.2);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 20% 0%, #18202a 0%, #0d0f12 40%, #080a0d 100%);
+      color: var(--text);
+      font-family: "DM Mono", monospace;
+      overflow: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent 2px,
+        var(--scanline) 3px,
+        transparent 4px
+      );
+      opacity: 0.35;
+      mix-blend-mode: screen;
+      z-index: 1000;
+    }
+
+    .app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      padding: 10px;
+      gap: 10px;
+    }
+
+    .topbar {
+      height: 54px;
+      border: 1px solid var(--border);
+      background: linear-gradient(180deg, #121821 0%, #0d1218 100%);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 14px;
+      box-shadow: var(--shadow);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      letter-spacing: 1px;
+      font-weight: 700;
+      font-size: 18px;
+    }
+
+    .brand .pulse {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+      animation: pulse 1.8s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(1); opacity: 0.8; }
+      50% { transform: scale(1.25); opacity: 1; }
+      100% { transform: scale(1); opacity: 0.8; }
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button,
+    input,
+    select {
+      font-family: "DM Mono", monospace;
+    }
+
+    .btn {
+      border: 1px solid #2e3b4d;
+      background: linear-gradient(180deg, #1a2431 0%, #141c27 100%);
+      color: var(--text);
+      border-radius: 8px;
+      height: 34px;
+      padding: 0 12px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: #d9fff8;
+      box-shadow: 0 0 0 1px rgba(0, 245, 212, 0.2), 0 0 18px rgba(0, 245, 212, 0.15);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .speed-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    #speed {
+      accent-color: var(--accent);
+      width: 140px;
+      cursor: pointer;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 11px;
+      background: #10161d;
+      min-width: 130px;
+      justify-content: center;
+      text-transform: lowercase;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+      transition: background 160ms ease, box-shadow 160ms ease;
+    }
+
+    .workspace {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      display: grid;
+      grid-template-rows: 1fr 8px 220px;
+      gap: 0;
+    }
+
+    .top-panels {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(220px, 45%) 8px minmax(220px, 27.5%) 8px minmax(220px, 27.5%);
+      gap: 0;
+      border: 1px solid var(--border);
+      border-radius: 10px 10px 0 0;
+      overflow: hidden;
+      background: var(--bg-2);
+      box-shadow: var(--shadow);
+    }
+
+    .panel {
+      min-width: 0;
+      min-height: 0;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      background: linear-gradient(180deg, var(--panel) 0%, var(--panel-soft) 100%);
+      border-right: 1px solid var(--border);
+      position: relative;
+    }
+
+    .panel:last-child {
+      border-right: 0;
+    }
+
+    .panel-title {
+      min-height: 38px;
+      padding: 0 11px;
+      border-bottom: 1px solid var(--border);
+      color: #a6b7cb;
+      font-size: 12px;
+      letter-spacing: 0.7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-transform: uppercase;
+      background: #121a24;
+    }
+
+    .panel-title .tiny {
+      color: #70849b;
+      font-size: 11px;
+      text-transform: none;
+    }
+
+    .panel-body {
+      min-height: 0;
+      overflow: auto;
+      position: relative;
+    }
+
+    #editorPanel .panel-body {
+      overflow: hidden;
+    }
+
+    #editor {
+      width: 100%;
+      height: 100%;
+    }
+
+    .editor-toolbar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .copy-btn {
+      height: 26px;
+      border-radius: 6px;
+      font-size: 11px;
+      padding: 0 8px;
+      background: #172331;
+      border: 1px solid #2c4259;
+      color: #b2fdf3;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover {
+      border-color: var(--accent);
+      box-shadow: 0 0 12px rgba(0, 245, 212, 0.24);
+    }
+
+    .trace-metrics {
+      display: flex;
+      gap: 16px;
+      color: #87a0ba;
+      font-size: 11px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      background: #0f161f;
+    }
+
+    #traceList {
+      list-style: none;
+      margin: 0;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow: auto;
+      height: calc(100% - 38px);
+    }
+
+    .trace-item {
+      min-height: 28px;
+      border: 1px solid #1f2a37;
+      border-radius: 7px;
+      padding: 6px 8px;
+      color: #9db1c7;
+      font-size: 12px;
+      opacity: 0;
+      transform: translateX(8px);
+      animation: traceIn 210ms ease forwards;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .trace-item .arrow {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .trace-item.active {
+      border-color: rgba(0, 245, 212, 0.6);
+      background: rgba(0, 245, 212, 0.08);
+      color: #d8fff9;
+      box-shadow: 0 0 0 1px rgba(0, 245, 212, 0.15);
+    }
+
+    @keyframes traceIn {
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    .vars-wrap {
+      padding: 8px;
+      height: 100%;
+      overflow: auto;
+    }
+
+    .vars-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      table-layout: fixed;
+    }
+
+    .vars-table th {
+      text-align: left;
+      color: #7e93aa;
+      font-weight: 500;
+      padding: 7px;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      background: #111822;
+      z-index: 2;
+    }
+
+    .vars-table td {
+      padding: 7px;
+      border-bottom: 1px solid #1d2734;
+      vertical-align: top;
+      word-wrap: break-word;
+      color: #dbe7f4;
+    }
+
+    .var-row {
+      transition: background 220ms ease, opacity 240ms ease, transform 240ms ease;
+      opacity: 1;
+      transform: scaleY(1);
+      transform-origin: top;
+    }
+
+    .var-row.flash {
+      background: rgba(0, 245, 212, 0.12);
+    }
+
+    .var-row.fade-out {
+      opacity: 0;
+      transform: scaleY(0.88);
+    }
+
+    .badge-type {
+      display: inline-block;
+      border-radius: 999px;
+      font-size: 10px;
+      padding: 2px 8px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+    }
+
+    .type-int { background: rgba(87, 156, 255, 0.2); color: #8fc5ff; }
+    .type-float { background: rgba(48, 204, 255, 0.18); color: #6fddff; }
+    .type-str { background: rgba(255, 194, 70, 0.2); color: #ffd178; }
+    .type-list, .type-tuple, .type-set { background: rgba(67, 226, 147, 0.2); color: #8ff5c2; }
+    .type-dict { background: rgba(255, 128, 170, 0.2); color: #ffa5ce; }
+    .type-bool { background: rgba(186, 117, 255, 0.22); color: #dab3ff; }
+    .type-default { background: rgba(146, 162, 180, 0.2); color: #b8c8da; }
+
+    .new-badge {
+      margin-left: 6px;
+      font-size: 9px;
+      background: rgba(0, 245, 212, 0.2);
+      color: #8bfff0;
+      border: 1px solid rgba(0, 245, 212, 0.4);
+      border-radius: 999px;
+      padding: 1px 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    .value-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .value-diff {
+      color: #7ad9ff;
+      font-size: 11px;
+    }
+
+    .expand-btn {
+      border: 1px solid #2f3d50;
+      background: #152130;
+      color: #9ed4ff;
+      border-radius: 5px;
+      font-size: 10px;
+      cursor: pointer;
+      padding: 2px 6px;
+    }
+
+    .details-row td {
+      background: rgba(8, 13, 20, 0.75);
+      border-bottom: 1px solid #29374a;
+    }
+
+    .tree {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      line-height: 1.4;
+      color: #b4c6d9;
+      padding: 6px;
+      border: 1px solid #243142;
+      border-radius: 6px;
+      background: #0d141d;
+      white-space: pre-wrap;
+      overflow: auto;
+      max-height: 190px;
+    }
+
+    .console-panel {
+      border: 1px solid var(--border);
+      border-top: 0;
+      border-radius: 0 0 10px 10px;
+      overflow: hidden;
+      background: var(--console);
+      box-shadow: var(--shadow);
+      display: grid;
+      grid-template-rows: auto 1fr;
+      min-height: 140px;
+    }
+
+    .console-head {
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #88a2bb;
+      padding: 0 10px;
+      border-bottom: 1px solid #172130;
+      background: #0b1118;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+
+    .console-body {
+      overflow: auto;
+      padding: 8px 10px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      color: var(--console-text);
+      line-height: 1.55;
+    }
+
+    .console-line {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 4px;
+      align-items: flex-start;
+    }
+
+    .console-time {
+      color: #3f7e58;
+      min-width: 66px;
+    }
+
+    .console-msg {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .error-card {
+      border: 1px solid rgba(255, 93, 115, 0.45);
+      background: rgba(65, 20, 30, 0.36);
+      border-radius: 8px;
+      padding: 9px;
+      color: #ffd7de;
+      margin-top: 4px;
+      white-space: pre-wrap;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .resizer {
+      position: relative;
+      background: linear-gradient(180deg, #142030 0%, #111a27 100%);
+    }
+
+    .resizer.v {
+      cursor: col-resize;
+      border-left: 1px solid #1a2633;
+      border-right: 1px solid #1a2633;
+    }
+
+    .resizer.h {
+      cursor: row-resize;
+      border-top: 1px solid #1a2633;
+      border-bottom: 1px solid #1a2633;
+      height: 8px;
+      background: linear-gradient(90deg, #132032 0%, #18283e 50%, #132032 100%);
+    }
+
+    .resizer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      background: var(--handle);
+      border-radius: 999px;
+      opacity: 0.8;
+      transition: background 120ms ease;
+    }
+
+    .resizer.v::after {
+      width: 3px;
+      height: 42px;
+    }
+
+    .resizer.h::after {
+      width: 42px;
+      height: 3px;
+    }
+
+    .resizer:hover::after,
+    .resizer.active::after {
+      background: var(--handle-hover);
+      box-shadow: 0 0 10px rgba(0, 245, 212, 0.2);
+    }
+
+    .runtime-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(7, 10, 14, 0.88);
+      z-index: 40;
+      transition: opacity 240ms ease;
+    }
+
+    .runtime-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .loader-card {
+      width: min(440px, 88vw);
+      border: 1px solid #2a3c52;
+      background: #0f161f;
+      border-radius: 10px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .loader-title {
+      font-size: 13px;
+      color: #d7e7f7;
+      margin-bottom: 9px;
+      letter-spacing: 0.4px;
+    }
+
+    .progress {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: #182433;
+      overflow: hidden;
+      border: 1px solid #2d3d52;
+    }
+
+    .progress > span {
+      display: block;
+      height: 100%;
+      width: 24%;
+      background: linear-gradient(90deg, #00f5d4 0%, #00acff 100%);
+      box-shadow: 0 0 14px rgba(0, 245, 212, 0.4);
+      animation: loading 1.2s infinite ease-in-out;
+    }
+
+    @keyframes loading {
+      0% { transform: translateX(-130%); }
+      100% { transform: translateX(430%); }
+    }
+
+    .monaco-active-line {
+      background: var(--line-active-bg) !important;
+      box-shadow: inset 0 0 0 1px rgba(0, 245, 212, 0.15);
+    }
+
+    .monaco-error-line {
+      background: var(--line-error-bg) !important;
+      box-shadow: inset 0 0 0 1px rgba(255, 93, 115, 0.35);
+    }
+
+    .monaco-arrow-glyph {
+      position: relative;
+    }
+
+    .monaco-arrow-glyph::before {
+      content: "▶";
+      color: var(--accent);
+      text-shadow: 0 0 9px rgba(0, 245, 212, 0.5);
+      font-size: 11px;
+      position: absolute;
+      left: 3px;
+      top: 2px;
+    }
+
+    .empty-state {
+      padding: 16px;
+      color: #7287a1;
+      font-size: 12px;
+    }
+
+    @media (max-width: 1100px) {
+      .top-panels {
+        grid-template-columns: minmax(220px, 50%) 8px minmax(220px, 25%) 8px minmax(220px, 25%);
+      }
+
+      .controls {
+        gap: 5px;
+      }
+
+      .speed-wrap {
+        margin-left: 2px;
+      }
+    }
+
+    @media (max-width: 900px) {
+      .app {
+        padding: 6px;
+        gap: 6px;
+      }
+
+      .topbar {
+        height: auto;
+        min-height: 54px;
+        align-items: flex-start;
+        padding: 9px;
+        flex-direction: column;
+      }
+
+      .workspace {
+        grid-template-rows: 1fr 8px 200px;
+      }
+
+      .top-panels {
+        grid-template-columns: minmax(200px, 52%) 8px minmax(180px, 24%) 8px minmax(180px, 24%);
+      }
+
+      #speed {
+        width: 110px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="pulse"></span>
+        <span>SCOPE</span>
+      </div>
+      <div class="controls">
+        <button id="runBtn" class="btn">▶ Run</button>
+        <button id="pauseBtn" class="btn" disabled>⏸ Pause</button>
+        <button id="resetBtn" class="btn">↺ Reset</button>
+        <div class="speed-wrap">
+          <span>Speed</span>
+          <input id="speed" type="range" min="10" max="1000" value="180" step="10" />
+          <span id="speedLabel">180ms</span>
+        </div>
+      </div>
+      <div class="status" id="statusBadge">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">ready</span>
+      </div>
+    </header>
+
+    <section class="workspace" id="workspaceRoot">
+      <div class="top-panels" id="topPanels">
+        <section class="panel" id="editorPanel">
+          <div class="panel-title">
+            <span>Code Editor</span>
+            <div class="editor-toolbar">
+              <button id="copyBtn" class="copy-btn">Copy code</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="editor"></div>
+          </div>
+        </section>
+
+        <div class="resizer v" id="resizerA"></div>
+
+        <section class="panel" id="tracePanel">
+          <div class="panel-title">
+            <span>Execution Trace</span>
+            <span class="tiny" id="traceTopSummary">0 steps</span>
+          </div>
+          <div class="trace-metrics">
+            <span>Steps: <strong id="stepCount">0</strong></span>
+            <span>Elapsed: <strong id="elapsedMs">0ms</strong></span>
+          </div>
+          <ul class="panel-body" id="traceList">
+            <li class="empty-state">Run code to see line-by-line trace events.</li>
+          </ul>
+        </section>
+
+        <div class="resizer v" id="resizerB"></div>
+
+        <section class="panel" id="varsPanel">
+          <div class="panel-title">
+            <span>Live Variables</span>
+            <span class="tiny" id="scopeSummary">0 in scope</span>
+          </div>
+          <div class="panel-body vars-wrap" id="varsWrap">
+            <table class="vars-table">
+              <thead>
+                <tr>
+                  <th style="width: 30%">Name</th>
+                  <th style="width: 20%">Type</th>
+                  <th style="width: 50%">Value</th>
+                </tr>
+              </thead>
+              <tbody id="varsBody">
+                <tr><td colspan="3" class="empty-state">Variables in scope will appear here.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="resizer h" id="resizerH"></div>
+
+      <section class="console-panel" id="consolePanel">
+        <div class="console-head">
+          <span>Console Output</span>
+          <span id="consoleMeta">stdout / stderr</span>
+        </div>
+        <div class="console-body" id="consoleBody"></div>
+      </section>
+    </section>
+  </div>
+
+  <div class="runtime-overlay" id="runtimeOverlay">
+    <div class="loader-card">
+      <div class="loader-title">Booting Python runtime...</div>
+      <div class="progress"><span></span></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.27.3/full/pyodide.js"></script>
+
+  <script>
+    const STARTER_CODE = `def fibonacci(n):
+    a, b = 0, 1
+    result = []
+    for i in range(n):
+        result.append(a)
+        a, b = b, a + b
+    return result
+
+numbers = fibonacci(8)
+total = sum(numbers)
+label = "Sum of Fibonacci"
+data = {"label": label, "value": total, "series": numbers}
+print(f"{label}: {total}")
+`;
+
+    const state = {
+      pyodide: null,
+      editor: null,
+      STEP_DELAY_MS: 180,
+      isRunning: false,
+      isPaused: false,
+      isBooted: false,
+      shouldStop: false,
+      playSessionId: 0,
+      startTime: 0,
+      activeDecorations: [],
+      lastVars: new Map(),
+      activeTraceEl: null,
+      currentEvents: []
+    };
+
+    const ui = {
+      runBtn: document.getElementById("runBtn"),
+      pauseBtn: document.getElementById("pauseBtn"),
+      resetBtn: document.getElementById("resetBtn"),
+      copyBtn: document.getElementById("copyBtn"),
+      speed: document.getElementById("speed"),
+      speedLabel: document.getElementById("speedLabel"),
+      statusText: document.getElementById("statusText"),
+      statusDot: document.getElementById("statusDot"),
+      traceList: document.getElementById("traceList"),
+      stepCount: document.getElementById("stepCount"),
+      elapsedMs: document.getElementById("elapsedMs"),
+      traceTopSummary: document.getElementById("traceTopSummary"),
+      varsBody: document.getElementById("varsBody"),
+      scopeSummary: document.getElementById("scopeSummary"),
+      consoleBody: document.getElementById("consoleBody"),
+      runtimeOverlay: document.getElementById("runtimeOverlay"),
+      topPanels: document.getElementById("topPanels"),
+      workspaceRoot: document.getElementById("workspaceRoot"),
+      resizerA: document.getElementById("resizerA"),
+      resizerB: document.getElementById("resizerB"),
+      resizerH: document.getElementById("resizerH")
+    };
+
+    function timestamp() {
+      const now = new Date();
+      return now.toLocaleTimeString("en-GB", { hour12: false });
+    }
+
+    function appendConsole(kind, text) {
+      const line = document.createElement("div");
+      line.className = "console-line";
+      const t = document.createElement("span");
+      t.className = "console-time";
+      t.textContent = `[${timestamp()}]`;
+
+      const msg = document.createElement("span");
+      msg.className = "console-msg";
+      msg.textContent = text;
+      if (kind === "stderr") {
+        msg.style.color = "#ff9baa";
+      }
+
+      line.appendChild(t);
+      line.appendChild(msg);
+      ui.consoleBody.appendChild(line);
+      ui.consoleBody.scrollTop = ui.consoleBody.scrollHeight;
+    }
+
+    function appendErrorCard(tracebackText) {
+      const line = document.createElement("div");
+      line.className = "console-line";
+      const t = document.createElement("span");
+      t.className = "console-time";
+      t.textContent = `[${timestamp()}]`;
+
+      const msg = document.createElement("div");
+      msg.className = "error-card";
+      msg.textContent = tracebackText;
+
+      line.appendChild(t);
+      line.appendChild(msg);
+      ui.consoleBody.appendChild(line);
+      ui.consoleBody.scrollTop = ui.consoleBody.scrollHeight;
+    }
+
+    function setStatus(mode) {
+      const styles = {
+        ready: { color: "var(--ok)", glow: "0 0 8px var(--ok)", label: "ready" },
+        running: { color: "var(--accent)", glow: "0 0 9px var(--accent)", label: "running" },
+        paused: { color: "var(--warn)", glow: "0 0 8px var(--warn)", label: "paused" },
+        error: { color: "var(--err)", glow: "0 0 8px var(--err)", label: "error" }
+      };
+      const current = styles[mode] || styles.ready;
+      ui.statusDot.style.background = current.color;
+      ui.statusDot.style.boxShadow = current.glow;
+      ui.statusText.textContent = current.label;
+    }
+
+    function setControlState() {
+      ui.runBtn.disabled = !state.isBooted || state.isRunning;
+      ui.pauseBtn.disabled = !state.isRunning;
+      ui.pauseBtn.textContent = state.isPaused ? "▶ Resume" : "⏸ Pause";
+      ui.resetBtn.disabled = state.isRunning && !state.isPaused;
+    }
+
+    function clearTraceList() {
+      ui.traceList.innerHTML = '<li class="empty-state">Run code to see line-by-line trace events.</li>';
+      ui.stepCount.textContent = "0";
+      ui.elapsedMs.textContent = "0ms";
+      ui.traceTopSummary.textContent = "0 steps";
+      state.activeTraceEl = null;
+    }
+
+    function clearVars() {
+      ui.varsBody.innerHTML = '<tr><td colspan="3" class="empty-state">Variables in scope will appear here.</td></tr>';
+      ui.scopeSummary.textContent = "0 in scope";
+      state.lastVars = new Map();
+    }
+
+    function resetConsole() {
+      ui.consoleBody.innerHTML = "";
+    }
+
+    function resetDecorations() {
+      if (!state.editor) return;
+      state.activeDecorations = state.editor.deltaDecorations(state.activeDecorations, []);
+    }
+
+    function updateActiveLine(line, isError) {
+      if (!state.editor) return;
+      const decoration = {
+        range: new monaco.Range(line, 1, line, 1),
+        options: {
+          isWholeLine: true,
+          className: isError ? "monaco-error-line" : "monaco-active-line",
+          glyphMarginClassName: !isError ? "monaco-arrow-glyph" : "",
+          glyphMarginHoverMessage: !isError ? [{ value: "Executing line" }] : [{ value: "Error line" }],
+          zIndex: 15
+        }
+      };
+      state.activeDecorations = state.editor.deltaDecorations(state.activeDecorations, [decoration]);
+      state.editor.revealLineInCenter(line);
+    }
+
+    function codeLineAt(lineNo) {
+      if (!state.editor) return "";
+      const model = state.editor.getModel();
+      return model ? model.getLineContent(lineNo) : "";
+    }
+
+    function renderTraceItem(stepNumber, lineNo, lineText) {
+      if (ui.traceList.querySelector(".empty-state")) {
+        ui.traceList.innerHTML = "";
+      }
+      const item = document.createElement("li");
+      item.className = "trace-item";
+      const arrow = document.createElement("span");
+      arrow.className = "arrow";
+      arrow.textContent = "";
+      const payload = document.createElement("span");
+      payload.textContent = `Line ${lineNo}  |  ${lineText || ""}`;
+      item.appendChild(arrow);
+      item.appendChild(payload);
+      ui.traceList.appendChild(item);
+
+      if (state.activeTraceEl) {
+        state.activeTraceEl.classList.remove("active");
+        const existing = Array.from(ui.traceList.querySelectorAll(".trace-item"));
+        existing.forEach((el, idx) => {
+          const distance = existing.length - idx;
+          el.style.opacity = String(Math.max(0.35, 1 - distance * 0.035));
+        });
+      }
+      item.classList.add("active");
+      state.activeTraceEl = item;
+      ui.traceList.scrollTop = ui.traceList.scrollHeight;
+      ui.stepCount.textContent = String(stepNumber);
+      ui.traceTopSummary.textContent = `${stepNumber} steps`;
+    }
+
+    function typeClass(typeName) {
+      const known = ["int", "float", "str", "list", "tuple", "set", "dict", "bool"];
+      return known.includes(typeName) ? `type-${typeName}` : "type-default";
+    }
+
+    function renderTree(value, depth = 0) {
+      const pad = "  ".repeat(depth);
+      if (value === null || value === undefined) return `${value}`;
+      if (Array.isArray(value)) {
+        if (!value.length) return "[]";
+        const rows = value.map((v, i) => `${pad}  [${i}] ${renderTree(v, depth + 1)}`);
+        return `[
+${rows.join("\n")}
+${pad}]`;
+      }
+      if (typeof value === "object") {
+        const keys = Object.keys(value);
+        if (!keys.length) return "{}";
+        const rows = keys.map((k) => `${pad}  ${k}: ${renderTree(value[k], depth + 1)}`);
+        return `{
+${rows.join("\n")}
+${pad}}`;
+      }
+      return String(value);
+    }
+
+    function markDeadVariables(newMap) {
+      const toRemove = [];
+      state.lastVars.forEach((_value, key) => {
+        if (!newMap.has(key)) {
+          toRemove.push(key);
+        }
+      });
+      toRemove.forEach((name) => {
+        const row = ui.varsBody.querySelector(`tr[data-var="${CSS.escape(name)}"]`);
+        const detail = ui.varsBody.querySelector(`tr[data-detail-for="${CSS.escape(name)}"]`);
+        if (row) {
+          row.classList.add("fade-out");
+          setTimeout(() => {
+            row.remove();
+            if (detail) detail.remove();
+            if (!ui.varsBody.children.length) {
+              clearVars();
+            }
+          }, 230);
+        }
+      });
+    }
+
+    function upsertVariables(varsArray) {
+      if (!Array.isArray(varsArray)) return;
+      if (ui.varsBody.querySelector(".empty-state")) {
+        ui.varsBody.innerHTML = "";
+      }
+
+      const incomingMap = new Map(varsArray.map((v) => [v.name, v]));
+      markDeadVariables(incomingMap);
+
+      varsArray.forEach((v) => {
+        let row = ui.varsBody.querySelector(`tr[data-var="${CSS.escape(v.name)}"]`);
+        const previous = state.lastVars.get(v.name);
+        const isNew = !previous;
+        const changed = previous && previous.value !== v.value;
+
+        if (!row) {
+          row = document.createElement("tr");
+          row.className = "var-row";
+          row.dataset.var = v.name;
+          row.innerHTML = `
+            <td class="name-cell"></td>
+            <td class="type-cell"></td>
+            <td class="value-cell"></td>
+          `;
+          ui.varsBody.appendChild(row);
+        }
+
+        const nameCell = row.querySelector(".name-cell");
+        const typeCell = row.querySelector(".type-cell");
+        const valueCell = row.querySelector(".value-cell");
+
+        nameCell.innerHTML = "";
+        const nm = document.createElement("span");
+        nm.textContent = v.name;
+        nameCell.appendChild(nm);
+        if (isNew) {
+          const badge = document.createElement("span");
+          badge.className = "new-badge";
+          badge.textContent = "new";
+          nameCell.appendChild(badge);
+        }
+
+        const badge = document.createElement("span");
+        badge.className = `badge-type ${typeClass(v.type)}`;
+        badge.textContent = v.type;
+        typeCell.innerHTML = "";
+        typeCell.appendChild(badge);
+
+        valueCell.innerHTML = "";
+        const line = document.createElement("div");
+        line.className = "value-line";
+        const val = document.createElement("span");
+        val.textContent = v.value;
+        line.appendChild(val);
+
+        if (changed) {
+          const diff = document.createElement("span");
+          diff.className = "value-diff";
+          diff.textContent = `${previous.value} -> ${v.value}`;
+          line.appendChild(diff);
+          row.classList.add("flash");
+          setTimeout(() => row.classList.remove("flash"), 250);
+        }
+
+        if (["list", "dict", "tuple", "set"].includes(v.type)) {
+          const expandBtn = document.createElement("button");
+          expandBtn.className = "expand-btn";
+          expandBtn.textContent = "expand";
+          expandBtn.addEventListener("click", () => toggleDetails(v.name, v.raw, expandBtn));
+          line.appendChild(expandBtn);
+        }
+
+        valueCell.appendChild(line);
+      });
+
+      state.lastVars = incomingMap;
+      ui.scopeSummary.textContent = `${state.lastVars.size} in scope`;
+    }
+
+    function toggleDetails(name, rawValue, btn) {
+      const existing = ui.varsBody.querySelector(`tr[data-detail-for="${CSS.escape(name)}"]`);
+      if (existing) {
+        existing.remove();
+        btn.textContent = "expand";
+        return;
+      }
+      const row = ui.varsBody.querySelector(`tr[data-var="${CSS.escape(name)}"]`);
+      if (!row) return;
+
+      const detail = document.createElement("tr");
+      detail.className = "details-row";
+      detail.dataset.detailFor = name;
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      const tree = document.createElement("div");
+      tree.className = "tree";
+      tree.textContent = renderTree(rawValue);
+      td.appendChild(tree);
+      detail.appendChild(td);
+      row.insertAdjacentElement("afterend", detail);
+      btn.textContent = "collapse";
+    }
+
+    function waitMs(ms) {
+      return new Promise((resolve) => {
+        requestAnimationFrame(() => {
+          setTimeout(resolve, ms);
+        });
+      });
+    }
+
+    async function playTrace(events, errorLine, traceback) {
+      state.playSessionId += 1;
+      const thisSession = state.playSessionId;
+      state.currentEvents = events;
+      state.startTime = performance.now();
+
+      for (let i = 0; i < events.length; i += 1) {
+        while (state.isPaused && state.isRunning && thisSession === state.playSessionId) {
+          await waitMs(80);
+        }
+        if (!state.isRunning || thisSession !== state.playSessionId || state.shouldStop) {
+          return;
+        }
+
+        const ev = events[i];
+        updateActiveLine(ev.line, false);
+        renderTraceItem(i + 1, ev.line, codeLineAt(ev.line));
+        upsertVariables(ev.locals);
+        ui.elapsedMs.textContent = `${Math.floor(performance.now() - state.startTime)}ms`;
+        await waitMs(state.STEP_DELAY_MS);
+      }
+
+      if (errorLine) {
+        updateActiveLine(errorLine, true);
+      }
+      if (traceback) {
+        appendErrorCard(traceback);
+      }
+      ui.elapsedMs.textContent = `${Math.floor(performance.now() - state.startTime)}ms`;
+    }
+
+    function parsePyExceptionLine(tracebackText) {
+      if (!tracebackText) return null;
+      const match = tracebackText.match(/line\s+(\d+)/i);
+      return match ? Number(match[1]) : null;
+    }
+
+    async function executeScriptWithTrace(code) {
+      if (!state.pyodide) throw new Error("Pyodide is not loaded yet.");
+
+      const escapedCode = JSON.stringify(code);
+      const pyProgram = `
+import json
+import traceback
+import builtins
+import sys
+
+_code = ${escapedCode}
+_events = []
+
+
+def _serialize_data(obj, depth=0):
+    if depth > 3:
+        return repr(obj)
+    if obj is None or isinstance(obj, (bool, int, float, str)):
+        return obj
+    if isinstance(obj, (list, tuple, set)):
+        return [_serialize_data(v, depth + 1) for v in obj]
+    if isinstance(obj, dict):
+        return {str(k): _serialize_data(v, depth + 1) for k, v in obj.items()}
+    return repr(obj)
+
+
+def _safe_repr(obj):
+    r = repr(obj)
+    if len(r) > 140:
+        r = r[:137] + '...'
+    return r
+
+
+def _callback(line_no, local_vars):
+    vars_payload = []
+    for k, v in local_vars.items():
+        vars_payload.append({
+            "name": str(k),
+            "type": type(v).__name__,
+            "value": _safe_repr(v),
+            "raw": _serialize_data(v)
+        })
+    _events.append({"line": int(line_no), "locals": vars_payload})
+
+
+def make_tracer(callback):
+    def tracer(frame, event, arg):
+        if event == 'line' and frame.f_code.co_filename == '<scope_user_code>':
+            local_vars = {k: v for k, v in frame.f_locals.items() if not k.startswith('_')}
+            callback(frame.f_lineno, local_vars)
+        return tracer
+    return tracer
+
+_error = None
+
+try:
+    code_obj = compile(_code, '<scope_user_code>', 'exec')
+    sys.settrace(make_tracer(_callback))
+    exec(code_obj, {})
+except Exception:
+    _error = traceback.format_exc()
+finally:
+    sys.settrace(None)
+
+_result = {
+    "events": _events,
+    "error": _error
+}
+json.dumps(_result)
+`;
+
+      const resultJson = await state.pyodide.runPythonAsync(pyProgram);
+      return JSON.parse(resultJson);
+    }
+
+    async function runScript() {
+      if (!state.isBooted || !state.editor || state.isRunning) return;
+      state.shouldStop = false;
+      state.isRunning = true;
+      state.isPaused = false;
+      setStatus("running");
+      setControlState();
+
+      clearTraceList();
+      clearVars();
+      resetConsole();
+      resetDecorations();
+
+      try {
+        const code = state.editor.getValue();
+        const result = await executeScriptWithTrace(code);
+        await playTrace(result.events || [], parsePyExceptionLine(result.error), result.error);
+
+        if (result.error) {
+          setStatus("error");
+        } else {
+          setStatus("ready");
+        }
+      } catch (err) {
+        setStatus("error");
+        appendErrorCard(String(err && err.message ? err.message : err));
+      } finally {
+        state.isRunning = false;
+        state.isPaused = false;
+        setControlState();
+      }
+    }
+
+    function pauseOrResume() {
+      if (!state.isRunning) return;
+      state.isPaused = !state.isPaused;
+      setStatus(state.isPaused ? "paused" : "running");
+      setControlState();
+    }
+
+    function resetAll() {
+      state.shouldStop = true;
+      state.isRunning = false;
+      state.isPaused = false;
+      state.playSessionId += 1;
+      clearTraceList();
+      clearVars();
+      resetConsole();
+      resetDecorations();
+      setStatus("ready");
+      setControlState();
+    }
+
+    function installResizerHandlers() {
+      let dragType = null;
+      const topPanels = ui.topPanels;
+      const workspace = ui.workspaceRoot;
+
+      function onMove(e) {
+        if (!dragType) return;
+        if (dragType === "left") {
+          const rect = topPanels.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const total = rect.width;
+          const left = Math.max(220, Math.min(total - 460, x));
+          const mid = (total - left - 16) * 0.5;
+          const right = total - left - 16 - mid;
+          topPanels.style.gridTemplateColumns = `${left}px 8px ${mid}px 8px ${right}px`;
+        }
+
+        if (dragType === "right") {
+          const rect = topPanels.getBoundingClientRect();
+          const total = rect.width;
+          const x = e.clientX - rect.left;
+          const leftAndMid = Math.max(440, Math.min(total - 220, x));
+          const right = Math.max(220, total - leftAndMid - 8);
+          const left = parseFloat(getComputedStyle(topPanels).gridTemplateColumns.split("px")[0]);
+          const mid = Math.max(220, leftAndMid - left - 8);
+          topPanels.style.gridTemplateColumns = `${left}px 8px ${mid}px 8px ${right}px`;
+        }
+
+        if (dragType === "horizontal") {
+          const rect = workspace.getBoundingClientRect();
+          const y = e.clientY - rect.top;
+          const topH = Math.max(220, Math.min(rect.height - 120, y));
+          const consoleH = rect.height - topH - 8;
+          workspace.style.gridTemplateRows = `${topH}px 8px ${consoleH}px`;
+        }
+      }
+
+      function stopDrag() {
+        if (!dragType) return;
+        ui.resizerA.classList.remove("active");
+        ui.resizerB.classList.remove("active");
+        ui.resizerH.classList.remove("active");
+        dragType = null;
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", stopDrag);
+      }
+
+      ui.resizerA.addEventListener("mousedown", () => {
+        dragType = "left";
+        ui.resizerA.classList.add("active");
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", stopDrag);
+      });
+
+      ui.resizerB.addEventListener("mousedown", () => {
+        dragType = "right";
+        ui.resizerB.classList.add("active");
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", stopDrag);
+      });
+
+      ui.resizerH.addEventListener("mousedown", () => {
+        dragType = "horizontal";
+        ui.resizerH.classList.add("active");
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", stopDrag);
+      });
+    }
+
+    async function initMonaco() {
+      await new Promise((resolve) => {
+        window.require.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs" } });
+        window.require(["vs/editor/editor.main"], () => {
+          monaco.editor.defineTheme("scope-dark", {
+            base: "vs-dark",
+            inherit: true,
+            rules: [
+              { token: "comment", foreground: "5d768f" },
+              { token: "keyword", foreground: "2fd4ff" },
+              { token: "number", foreground: "81ffbd" },
+              { token: "string", foreground: "ffc96f" },
+              { token: "identifier", foreground: "d6e9ff" }
+            ],
+            colors: {
+              "editor.background": "#0d131b",
+              "editor.foreground": "#dce8f7",
+              "editorLineNumber.foreground": "#546a80",
+              "editorLineNumber.activeForeground": "#a0d2ff",
+              "editorCursor.foreground": "#00f5d4",
+              "editor.selectionBackground": "#1a3956",
+              "editor.lineHighlightBackground": "#101a25",
+              "editorGutter.background": "#0f151d"
+            }
+          });
+
+          state.editor = monaco.editor.create(document.getElementById("editor"), {
+            value: STARTER_CODE,
+            language: "python",
+            theme: "scope-dark",
+            automaticLayout: true,
+            fontFamily: "JetBrains Mono",
+            fontSize: 13,
+            lineHeight: 20,
+            minimap: { enabled: false },
+            glyphMargin: true,
+            smoothScrolling: true,
+            scrollBeyondLastLine: false,
+            roundedSelection: true,
+            cursorBlinking: "smooth",
+            padding: { top: 10, bottom: 10 }
+          });
+
+          resolve();
+        });
+      });
+    }
+
+    async function initPyodideRuntime() {
+      ui.runtimeOverlay.classList.remove("hidden");
+      state.pyodide = await loadPyodide({
+        stdout: (msg) => {
+          if (msg && String(msg).trim()) appendConsole("stdout", String(msg));
+        },
+        stderr: (msg) => {
+          if (msg && String(msg).trim()) appendConsole("stderr", String(msg));
+        }
+      });
+
+      state.pyodide.setStdout({
+        batched: (msg) => {
+          if (msg && String(msg).trim()) appendConsole("stdout", String(msg));
+        }
+      });
+      state.pyodide.setStderr({
+        batched: (msg) => {
+          if (msg && String(msg).trim()) appendConsole("stderr", String(msg));
+        }
+      });
+
+      state.isBooted = true;
+      ui.runtimeOverlay.classList.add("hidden");
+      setControlState();
+      setStatus("ready");
+      appendConsole("stdout", "Python runtime loaded.");
+    }
+
+    function initInteractions() {
+      ui.runBtn.addEventListener("click", runScript);
+      ui.pauseBtn.addEventListener("click", pauseOrResume);
+      ui.resetBtn.addEventListener("click", resetAll);
+
+      ui.speed.addEventListener("input", (e) => {
+        state.STEP_DELAY_MS = Number(e.target.value);
+        ui.speedLabel.textContent = `${state.STEP_DELAY_MS}ms`;
+      });
+
+      ui.copyBtn.addEventListener("click", async () => {
+        if (!state.editor) return;
+        const text = state.editor.getValue();
+        try {
+          await navigator.clipboard.writeText(text);
+          ui.copyBtn.textContent = "Copied";
+          setTimeout(() => {
+            ui.copyBtn.textContent = "Copy code";
+          }, 900);
+        } catch (_e) {
+          ui.copyBtn.textContent = "Failed";
+          setTimeout(() => {
+            ui.copyBtn.textContent = "Copy code";
+          }, 900);
+        }
+      });
+
+      installResizerHandlers();
+    }
+
+    async function init() {
+      setStatus("ready");
+      setControlState();
+      clearTraceList();
+      clearVars();
+      resetConsole();
+      initInteractions();
+
+      try {
+        await initMonaco();
+        await initPyodideRuntime();
+      } catch (error) {
+        setStatus("error");
+        appendErrorCard(`Runtime init failed:\n${String(error)}`);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
